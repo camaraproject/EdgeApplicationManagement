@@ -172,17 +172,26 @@ info:
     via `getEdgeCloudZones`.
 
     Since exactly one of these two mutually exclusive ways of specifying
-    where to run the application applies to any given application (enforced
-    through a `oneOf` request body in `createAppInstance` and
-    `createAppDeployment`), a conflict between specified Edge Cloud Zones
-    and the zones implied by specified Kubernetes clusters cannot occur:
-    specifying the wrong one for the application's `infrastructureKind`, specifying
-    both, or specifying neither, all result in a `400 INVALID_ARGUMENT`
-    response. Similarly, the deployment-scoped `addEdgeCloudZone` /
+    where to run the application applies to any given application, a
+    conflict between specified Edge Cloud Zones and the zones implied by
+    specified Kubernetes clusters cannot occur. `createAppInstance` and
+    `createAppDeployment` accept both properties in the same request body
+    schema, and apply the following rules:
+    * Specifying both, or specifying neither, results in a
+    `400 INVALID_ARGUMENT` response.
+    * Specifying the one that does not match the application's
+    `infrastructureKind` results in a
+    `422 EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH` response.
+
+    Similarly, the deployment-scoped `addEdgeCloudZone` /
     `removeEdgeCloudZone` and `addKubernetesCluster` /
     `removeKubernetesCluster` operations are mutually exclusive per
     deployment: using the pair that does not match the deployment's
-    `infrastructureKind` results in a `409 INCOMPATIBLE_STATE` response.
+    `infrastructureKind` results in the same
+    `422 EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH` response.
+    The `infrastructureKind` of an application and of its deployments is
+    fixed, so this is a rejection of the request and not a conflict with
+    the current state of the resource.
 
     # Quick Start
     The usage of this API is based on several resources including GSMA
@@ -564,19 +573,32 @@ paths:
         `deleteAppInstance` (see its description for details).
 
         Exactly one of `edgeCloudZoneId` or `kubernetesClusterRef` MUST be
-        specified, never both. `kubernetesClusterRef` is mandatory when the
-        application's `requiredResources.infrastructureKind` is `kubernetes` (the
-        Edge Cloud Zone is then implied by the given cluster, and MUST NOT
-        be specified separately); for any other `infrastructureKind`,
+        specified, never both and never neither. `kubernetesClusterRef` is
+        mandatory when the application's
+        `requiredResources.infrastructureKind` is `kubernetes` (the Edge
+        Cloud Zone is then implied by the given cluster, and MUST NOT be
+        specified separately); for any other `infrastructureKind`,
         `edgeCloudZoneId` is mandatory and `kubernetesClusterRef` MUST NOT
         be specified. Since only one of the two can ever be given, a
         conflict between a specified Edge Cloud Zone and a specified
         Kubernetes cluster's own zone cannot occur.
 
-        Providing `kubernetesClusterRef` for an application whose
-        `infrastructureKind` is not `kubernetes`, providing `edgeCloudZoneId` for an
-        application whose `infrastructureKind` is `kubernetes`, providing both, or
-        providing neither, all result in a `400 INVALID_ARGUMENT` response.
+        The following errors apply to the request body:
+        * `400 INVALID_ARGUMENT`: the request body does not comply with the
+        schema, or both or neither of `edgeCloudZoneId` and
+        `kubernetesClusterRef` are provided.
+        * `422 EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH`: the
+        property provided does not match the `infrastructureKind` of the
+        application (`kubernetesClusterRef` for an application whose
+        `infrastructureKind` is not `kubernetes`, or `edgeCloudZoneId` for
+        an application whose `infrastructureKind` is `kubernetes`).
+        * `422 EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND`:
+        `appId`, `edgeCloudZoneId` or `kubernetesClusterRef` are
+        well-formed but do not identify an existing resource that is
+        accessible to the API consumer.
+        * `409 INCOMPATIBLE_STATE`:
+        the Edge Cloud Zone, or the Edge Cloud Zone hosting the Kubernetes
+        cluster, is `inactive` and cannot host the application instance.
 
         If `sink` is provided but the Edge Cloud
         Platform does not support event notification delivery, the request
@@ -593,9 +615,7 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-                - $ref: "#/components/schemas/AppInstanceZoneRequest"
-                - $ref: "#/components/schemas/AppInstanceClusterRequest"
+              $ref: "#/components/schemas/AppInstanceRequest"
         required: true
       responses:
         "202":
@@ -624,9 +644,9 @@ paths:
         "403":
           $ref: "../common/CAMARA_common.yaml#/components/responses/PermissionDenied403"
         "409":
-          $ref: "../common/CAMARA_common.yaml#/components/responses/AlreadyExists409"
+          $ref: "#/components/responses/CreateAppConflict409"
         "422":
-          $ref: "#/components/responses/EventNotificationsNotSupported422"
+          $ref: "#/components/responses/CreateAppUnprocessable422"
       callbacks:
         onAppInstanceStatusChange:
           $ref: "#/components/callbacks/onAppInstanceStatusChange"
@@ -826,19 +846,32 @@ paths:
         `deleteAppInstance` (see its description for details).
 
         Exactly one of `edgeCloudZones` or `kubernetesClusterRefs` MUST be
-        specified, never both. `kubernetesClusterRefs` is mandatory when the
-        application's `requiredResources.infrastructureKind` is `kubernetes` (the
-        Edge Cloud Zones are then implied by the given clusters, and MUST
-        NOT be specified separately); for any other `infrastructureKind`,
+        specified, never both and never neither. `kubernetesClusterRefs` is
+        mandatory when the application's
+        `requiredResources.infrastructureKind` is `kubernetes` (the Edge
+        Cloud Zones are then implied by the given clusters, and MUST NOT be
+        specified separately); for any other `infrastructureKind`,
         `edgeCloudZones` is mandatory and `kubernetesClusterRefs` MUST NOT
         be specified. Since only one of the two can ever be given, a
         conflict between specified Edge Cloud Zones and the zones
         associated with specified Kubernetes clusters cannot occur.
 
-        Providing `kubernetesClusterRefs` for an application whose
-        `infrastructureKind` is not `kubernetes`, providing `edgeCloudZones` for an
-        application whose `infrastructureKind` is `kubernetes`, providing both, or
-        providing neither, all result in a `400 INVALID_ARGUMENT` response.
+        The following errors apply to the request body:
+        * `400 INVALID_ARGUMENT`: the request body does not comply with the
+        schema, or both or neither of `edgeCloudZones` and
+        `kubernetesClusterRefs` are provided.
+        * `422 EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH`: the
+        property provided does not match the `infrastructureKind` of the
+        application (`kubernetesClusterRefs` for an application whose
+        `infrastructureKind` is not `kubernetes`, or `edgeCloudZones` for
+        an application whose `infrastructureKind` is `kubernetes`).
+        * `422 EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND`:
+        `appId`, any entry of `edgeCloudZones` or any entry of
+        `kubernetesClusterRefs` are well-formed but do not identify an
+        existing resource that is accessible to the API consumer.
+        * `409 INCOMPATIBLE_STATE`:
+        an Edge Cloud Zone, or the Edge Cloud Zone hosting a Kubernetes
+        cluster, is `inactive` and cannot host the application deployment.
 
         If `sink` is provided but the Edge Cloud
         Platform does not support event notification delivery, the request
@@ -855,9 +888,7 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
-                - $ref: "#/components/schemas/AppDeploymentZoneRequest"
-                - $ref: "#/components/schemas/AppDeploymentClusterRequest"
+              $ref: "#/components/schemas/AppDeploymentRequest"
         required: true
       responses:
         "202":
@@ -878,10 +909,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  appDeploymentId:
-                    $ref: "#/components/schemas/AppDeploymentId"
+                $ref: "#/components/schemas/AppDeploymentInfo"
         "400":
           $ref: "#/components/responses/CreateAppDeploymentBadRequest400"
         "401":
@@ -889,9 +917,9 @@ paths:
         "403":
           $ref: "../common/CAMARA_common.yaml#/components/responses/PermissionDenied403"
         "409":
-          $ref: "../common/CAMARA_common.yaml#/components/responses/AlreadyExists409"
+          $ref: "#/components/responses/CreateAppConflict409"
         "422":
-          $ref: "#/components/responses/EventNotificationsNotSupported422"
+          $ref: "#/components/responses/CreateAppUnprocessable422"
       callbacks:
         onAppDeploymentStatusChange:
           $ref: "#/components/callbacks/onAppDeploymentStatusChange"
@@ -1035,7 +1063,16 @@ paths:
         `kubernetes`); for Kubernetes-based deployments, use
         addKubernetesCluster instead. Using this operation on a
         Kubernetes-based deployment results in a
-        `409 INCOMPATIBLE_STATE` response.
+        `422 EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH` response.
+
+        Other errors:
+        * `409 ALREADY_EXISTS`: the Edge Cloud Zone is already part of the
+        deployment.
+        * `422 EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND`:
+        `edgeCloudZoneId` is well-formed but does not identify an existing
+        Edge Cloud Zone that is accessible to the API consumer.
+        * `409 INCOMPATIBLE_STATE`:
+        the Edge Cloud Zone is `inactive` and cannot host the application.
       operationId: addEdgeCloudZone
       parameters:
         - $ref: "#/components/parameters/x-correlator"
@@ -1080,37 +1117,9 @@ paths:
         "404":
           $ref: "../common/CAMARA_common.yaml#/components/responses/NotFound404"
         "409":
-          description: Conflict
-          headers:
-            x-correlator:
-              $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorInfo"
-                  - type: object
-                    properties:
-                      status:
-                        enum:
-                          - 409
-                      code:
-                        enum:
-                          - ALREADY_EXISTS
-                          - INCOMPATIBLE_STATE
-              examples:
-                ALREADY_EXISTS:
-                  description: Edge Cloud Zone already part of the deployment
-                  value:
-                    status: 409
-                    code: ALREADY_EXISTS
-                    message: "Edge Cloud Zone already part of the deployment"
-                INCOMPATIBLE_STATE:
-                  description: Deployment is Kubernetes cluster-based
-                  value:
-                    status: 409
-                    code: INCOMPATIBLE_STATE
-                    message: "Deployment is Kubernetes cluster-based; use addKubernetesCluster instead"
+          $ref: "#/components/responses/AddEdgeCloudZoneConflict409"
+        "422":
+          $ref: "#/components/responses/AddToDeploymentUnprocessable422"
 
   /deployments/{appDeploymentId}/remove-edge-cloud-zone:
     post:
@@ -1129,7 +1138,17 @@ paths:
         `kubernetes`); for Kubernetes-based deployments, use
         removeKubernetesCluster instead. Using this operation on a
         Kubernetes-based deployment results in a
-        `409 INCOMPATIBLE_STATE` response.
+        `422 EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH` response.
+
+        Other errors:
+        * `404 NOT_FOUND`: the deployment does not exist, or the Edge Cloud
+        Zone is not part of the deployment (this includes identifiers that
+        do not identify any Edge Cloud Zone).
+        * `409 INCOMPATIBLE_STATE`:
+        the Edge Cloud Zone is the only one of the deployment. A deployment
+        always keeps at least one Edge Cloud Zone or Kubernetes cluster, as
+        required when it is created; use `deleteAppDeployment` to terminate
+        the whole deployment instead.
       operationId: removeEdgeCloudZone
       parameters:
         - $ref: "#/components/parameters/x-correlator"
@@ -1172,29 +1191,11 @@ paths:
         "403":
           $ref: "../common/CAMARA_common.yaml#/components/responses/PermissionDenied403"
         "404":
-          $ref: "../common/CAMARA_common.yaml#/components/responses/NotFound404"
+          $ref: "#/components/responses/RemoveEdgeCloudZoneNotFound404"
         "409":
-          description: Conflict
-          headers:
-            x-correlator:
-              $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorInfo"
-                  - type: object
-                    properties:
-                      status:
-                        enum:
-                          - 409
-                      code:
-                        enum:
-                          - INCOMPATIBLE_STATE
-              example:
-                status: 409
-                code: INCOMPATIBLE_STATE
-                message: "Deployment is Kubernetes cluster-based; use removeKubernetesCluster instead"
+          $ref: "#/components/responses/RemoveFromDeploymentConflict409"
+        "422":
+          $ref: "#/components/responses/RemoveFromDeploymentUnprocessable422"
 
   /deployments/{appDeploymentId}/add-kubernetes-cluster:
     post:
@@ -1212,7 +1213,18 @@ paths:
         Kubernetes resources (`requiredResources.infrastructureKind` is
         `kubernetes`); for other deployments, use addEdgeCloudZone instead.
         Using this operation on a non-Kubernetes-based deployment results
-        in a `409 INCOMPATIBLE_STATE` response.
+        in a `422 EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH`
+        response.
+
+        Other errors:
+        * `409 ALREADY_EXISTS`: the Kubernetes cluster is already part of
+        the deployment.
+        * `422 EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND`:
+        `kubernetesClusterRef` is well-formed but does not identify an
+        existing Kubernetes cluster that is accessible to the API consumer.
+        * `409 INCOMPATIBLE_STATE`:
+        the Edge Cloud Zone hosting the Kubernetes cluster is `inactive`
+        and cannot host the application.
       operationId: addKubernetesCluster
       parameters:
         - $ref: "#/components/parameters/x-correlator"
@@ -1257,37 +1269,9 @@ paths:
         "404":
           $ref: "../common/CAMARA_common.yaml#/components/responses/NotFound404"
         "409":
-          description: Conflict
-          headers:
-            x-correlator:
-              $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorInfo"
-                  - type: object
-                    properties:
-                      status:
-                        enum:
-                          - 409
-                      code:
-                        enum:
-                          - ALREADY_EXISTS
-                          - INCOMPATIBLE_STATE
-              examples:
-                ALREADY_EXISTS:
-                  description: Kubernetes cluster already part of the deployment
-                  value:
-                    status: 409
-                    code: ALREADY_EXISTS
-                    message: "Kubernetes cluster already part of the deployment"
-                INCOMPATIBLE_STATE:
-                  description: Deployment is not Kubernetes cluster-based
-                  value:
-                    status: 409
-                    code: INCOMPATIBLE_STATE
-                    message: "Deployment is not Kubernetes cluster-based; use addEdgeCloudZone instead"
+          $ref: "#/components/responses/AddKubernetesClusterConflict409"
+        "422":
+          $ref: "#/components/responses/AddToDeploymentUnprocessable422"
 
   /deployments/{appDeploymentId}/remove-kubernetes-cluster:
     post:
@@ -1305,7 +1289,18 @@ paths:
         Kubernetes resources (`requiredResources.infrastructureKind` is
         `kubernetes`); for other deployments, use removeEdgeCloudZone
         instead. Using this operation on a non-Kubernetes-based deployment
-        results in a `409 INCOMPATIBLE_STATE` response.
+        results in a
+        `422 EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH` response.
+
+        Other errors:
+        * `404 NOT_FOUND`: the deployment does not exist, or the Kubernetes
+        cluster is not part of the deployment (this includes identifiers
+        that do not identify any Kubernetes cluster).
+        * `409 INCOMPATIBLE_STATE`:
+        the Kubernetes cluster is the only one of the deployment. A
+        deployment always keeps at least one Edge Cloud Zone or Kubernetes
+        cluster, as required when it is created; use `deleteAppDeployment`
+        to terminate the whole deployment instead.
       operationId: removeKubernetesCluster
       parameters:
         - $ref: "#/components/parameters/x-correlator"
@@ -1348,29 +1343,11 @@ paths:
         "403":
           $ref: "../common/CAMARA_common.yaml#/components/responses/PermissionDenied403"
         "404":
-          $ref: "../common/CAMARA_common.yaml#/components/responses/NotFound404"
+          $ref: "#/components/responses/RemoveKubernetesClusterNotFound404"
         "409":
-          description: Conflict
-          headers:
-            x-correlator:
-              $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/ErrorInfo"
-                  - type: object
-                    properties:
-                      status:
-                        enum:
-                          - 409
-                      code:
-                        enum:
-                          - INCOMPATIBLE_STATE
-              example:
-                status: 409
-                code: INCOMPATIBLE_STATE
-                message: "Deployment is not Kubernetes cluster-based; use removeEdgeCloudZone instead"
+          $ref: "#/components/responses/RemoveFromDeploymentConflict409"
+        "422":
+          $ref: "#/components/responses/RemoveFromDeploymentUnprocessable422"
 
   /edge-cloud-zones:
     get:
@@ -1485,6 +1462,77 @@ components:
       schema:
         $ref: "#/components/schemas/XCorrelator"
 
+  examples:
+    EDGE_APPLICATION_MANAGEMENT_422_REFERENCED_RESOURCE_NOT_FOUND:
+      summary: Referenced resource not found
+      description: |
+        An identifier in the request body (`appId`, Edge Cloud Zone or
+        Kubernetes cluster) is well-formed but does not identify an existing
+        resource accessible to the API consumer.
+      value:
+        status: 422
+        code: EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND
+        message: The Edge Cloud Zone specified in the request does not exist.
+    EDGE_APPLICATION_MANAGEMENT_422_PLACEMENT_KIND_MISMATCH:
+      summary: Placement kind does not match the infrastructure kind
+      description: |
+        The Edge Cloud Zone(s) or Kubernetes cluster(s) specified do not match
+        the `infrastructureKind` of the application or deployment.
+      value:
+        status: 422
+        code: EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH
+        message: Kubernetes clusters must be specified for a Kubernetes application, and Edge Cloud Zones for any other application.
+    INCOMPATIBLE_STATE_EDGE_CLOUD_ZONE_INACTIVE:
+      summary: Edge Cloud Zone not available
+      description: |
+        The Edge Cloud Zone, or the Edge Cloud Zone hosting the Kubernetes
+        cluster, is `inactive` and cannot host the application.
+      value:
+        status: 409
+        code: INCOMPATIBLE_STATE
+        message: The Edge Cloud Zone specified in the request is inactive.
+    INCOMPATIBLE_STATE_LAST_ZONE_OR_CLUSTER:
+      summary: Last Edge Cloud Zone or Kubernetes cluster of the deployment
+      description: |
+        A deployment always keeps at least one Edge Cloud Zone or Kubernetes
+        cluster. To terminate it entirely, use `deleteAppDeployment`.
+      value:
+        status: 409
+        code: INCOMPATIBLE_STATE
+        message: The last Edge Cloud Zone or Kubernetes cluster of a deployment cannot be removed; delete the deployment instead.
+    ALREADY_EXISTS_ZONE_IN_DEPLOYMENT:
+      summary: Edge Cloud Zone already part of the deployment
+      description: The Edge Cloud Zone is already one of the zones of the deployment.
+      value:
+        status: 409
+        code: ALREADY_EXISTS
+        message: Edge Cloud Zone already part of the deployment.
+    ALREADY_EXISTS_CLUSTER_IN_DEPLOYMENT:
+      summary: Kubernetes cluster already part of the deployment
+      description: The Kubernetes cluster is already one of the clusters of the deployment.
+      value:
+        status: 409
+        code: ALREADY_EXISTS
+        message: Kubernetes cluster already part of the deployment.
+    EDGE_APPLICATION_MANAGEMENT_404_EDGE_CLOUD_ZONE_NOT_IN_DEPLOYMENT:
+      summary: Edge Cloud Zone not part of the deployment
+      description: |
+        The deployment exists, but the given Edge Cloud Zone is not one of
+        its Edge Cloud Zones (or does not identify any Edge Cloud Zone).
+      value:
+        status: 404
+        code: NOT_FOUND
+        message: The Edge Cloud Zone is not part of the deployment.
+    EDGE_APPLICATION_MANAGEMENT_404_KUBERNETES_CLUSTER_NOT_IN_DEPLOYMENT:
+      summary: Kubernetes cluster not part of the deployment
+      description: |
+        The deployment exists, but the given Kubernetes cluster is not one of
+        its Kubernetes clusters (or does not identify any Kubernetes cluster).
+      value:
+        status: 404
+        code: NOT_FOUND
+        message: The Kubernetes cluster is not part of the deployment.
+
   responses:
     CreateAppInstanceBadRequest400:
       description: Problem with the client request
@@ -1548,7 +1596,104 @@ components:
             GENERIC_400_INVALID_CREDENTIAL:
               $ref: "../common/CAMARA_event_common.yaml#/components/examples/GENERIC_400_INVALID_CREDENTIAL"
 
-    EventNotificationsNotSupported422:
+    CreateAppConflict409:
+      description: Conflict
+      headers:
+        x-correlator:
+          $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "../common/CAMARA_common.yaml#/components/schemas/ErrorInfo"
+              - type: object
+                properties:
+                  status:
+                    enum:
+                      - 409
+                  code:
+                    enum:
+                      - ALREADY_EXISTS
+                      - INCOMPATIBLE_STATE
+          examples:
+            GENERIC_409_ALREADY_EXISTS:
+              $ref: "../common/CAMARA_common.yaml#/components/examples/GENERIC_409_ALREADY_EXISTS"
+            INCOMPATIBLE_STATE_EDGE_CLOUD_ZONE_INACTIVE:
+              $ref: "#/components/examples/INCOMPATIBLE_STATE_EDGE_CLOUD_ZONE_INACTIVE"
+
+    AddEdgeCloudZoneConflict409:
+      description: Conflict
+      headers:
+        x-correlator:
+          $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "../common/CAMARA_common.yaml#/components/schemas/ErrorInfo"
+              - type: object
+                properties:
+                  status:
+                    enum:
+                      - 409
+                  code:
+                    enum:
+                      - ALREADY_EXISTS
+                      - INCOMPATIBLE_STATE
+          examples:
+            ALREADY_EXISTS_ZONE_IN_DEPLOYMENT:
+              $ref: "#/components/examples/ALREADY_EXISTS_ZONE_IN_DEPLOYMENT"
+            INCOMPATIBLE_STATE_EDGE_CLOUD_ZONE_INACTIVE:
+              $ref: "#/components/examples/INCOMPATIBLE_STATE_EDGE_CLOUD_ZONE_INACTIVE"
+
+    AddKubernetesClusterConflict409:
+      description: Conflict
+      headers:
+        x-correlator:
+          $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "../common/CAMARA_common.yaml#/components/schemas/ErrorInfo"
+              - type: object
+                properties:
+                  status:
+                    enum:
+                      - 409
+                  code:
+                    enum:
+                      - ALREADY_EXISTS
+                      - INCOMPATIBLE_STATE
+          examples:
+            ALREADY_EXISTS_CLUSTER_IN_DEPLOYMENT:
+              $ref: "#/components/examples/ALREADY_EXISTS_CLUSTER_IN_DEPLOYMENT"
+            INCOMPATIBLE_STATE_EDGE_CLOUD_ZONE_INACTIVE:
+              $ref: "#/components/examples/INCOMPATIBLE_STATE_EDGE_CLOUD_ZONE_INACTIVE"
+
+    RemoveFromDeploymentConflict409:
+      description: Conflict
+      headers:
+        x-correlator:
+          $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "../common/CAMARA_common.yaml#/components/schemas/ErrorInfo"
+              - type: object
+                properties:
+                  status:
+                    enum:
+                      - 409
+                  code:
+                    enum:
+                      - INCOMPATIBLE_STATE
+          examples:
+            INCOMPATIBLE_STATE_LAST_ZONE_OR_CLUSTER:
+              $ref: "#/components/examples/INCOMPATIBLE_STATE_LAST_ZONE_OR_CLUSTER"
+
+    CreateAppUnprocessable422:
       description: Unprocessable Content
       headers:
         x-correlator:
@@ -1567,11 +1712,112 @@ components:
                     enum:
                       - PRIVATE_KEY_JWT_NOT_CONFIGURED
                       - EVENT_NOTIFICATIONS_NOT_SUPPORTED
+                      - EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND
+                      - EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH
           examples:
             GENERIC_422_PRIVATE_KEY_JWT_NOT_CONFIGURED:
               $ref: "../common/CAMARA_event_common.yaml#/components/examples/GENERIC_422_PRIVATE_KEY_JWT_NOT_CONFIGURED"
             GENERIC_422_EVENT_NOTIFICATIONS_NOT_SUPPORTED:
               $ref: "../common/CAMARA_event_common.yaml#/components/examples/GENERIC_422_EVENT_NOTIFICATIONS_NOT_SUPPORTED"
+            EDGE_APPLICATION_MANAGEMENT_422_REFERENCED_RESOURCE_NOT_FOUND:
+              $ref: "#/components/examples/EDGE_APPLICATION_MANAGEMENT_422_REFERENCED_RESOURCE_NOT_FOUND"
+            EDGE_APPLICATION_MANAGEMENT_422_PLACEMENT_KIND_MISMATCH:
+              $ref: "#/components/examples/EDGE_APPLICATION_MANAGEMENT_422_PLACEMENT_KIND_MISMATCH"
+
+    AddToDeploymentUnprocessable422:
+      description: Unprocessable Content
+      headers:
+        x-correlator:
+          $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "../common/CAMARA_common.yaml#/components/schemas/ErrorInfo"
+              - type: object
+                properties:
+                  status:
+                    enum:
+                      - 422
+                  code:
+                    enum:
+                      - EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND
+                      - EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH
+          examples:
+            EDGE_APPLICATION_MANAGEMENT_422_REFERENCED_RESOURCE_NOT_FOUND:
+              $ref: "#/components/examples/EDGE_APPLICATION_MANAGEMENT_422_REFERENCED_RESOURCE_NOT_FOUND"
+            EDGE_APPLICATION_MANAGEMENT_422_PLACEMENT_KIND_MISMATCH:
+              $ref: "#/components/examples/EDGE_APPLICATION_MANAGEMENT_422_PLACEMENT_KIND_MISMATCH"
+
+    RemoveFromDeploymentUnprocessable422:
+      description: Unprocessable Content
+      headers:
+        x-correlator:
+          $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "../common/CAMARA_common.yaml#/components/schemas/ErrorInfo"
+              - type: object
+                properties:
+                  status:
+                    enum:
+                      - 422
+                  code:
+                    enum:
+                      - EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH
+          examples:
+            EDGE_APPLICATION_MANAGEMENT_422_PLACEMENT_KIND_MISMATCH:
+              $ref: "#/components/examples/EDGE_APPLICATION_MANAGEMENT_422_PLACEMENT_KIND_MISMATCH"
+
+    RemoveEdgeCloudZoneNotFound404:
+      description: Not found
+      headers:
+        x-correlator:
+          $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "../common/CAMARA_common.yaml#/components/schemas/ErrorInfo"
+              - type: object
+                properties:
+                  status:
+                    enum:
+                      - 404
+                  code:
+                    enum:
+                      - NOT_FOUND
+          examples:
+            GENERIC_404_NOT_FOUND:
+              $ref: "../common/CAMARA_common.yaml#/components/examples/GENERIC_404_NOT_FOUND"
+            EDGE_APPLICATION_MANAGEMENT_404_EDGE_CLOUD_ZONE_NOT_IN_DEPLOYMENT:
+              $ref: "#/components/examples/EDGE_APPLICATION_MANAGEMENT_404_EDGE_CLOUD_ZONE_NOT_IN_DEPLOYMENT"
+
+    RemoveKubernetesClusterNotFound404:
+      description: Not found
+      headers:
+        x-correlator:
+          $ref: "../common/CAMARA_common.yaml#/components/headers/x-correlator"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "../common/CAMARA_common.yaml#/components/schemas/ErrorInfo"
+              - type: object
+                properties:
+                  status:
+                    enum:
+                      - 404
+                  code:
+                    enum:
+                      - NOT_FOUND
+          examples:
+            GENERIC_404_NOT_FOUND:
+              $ref: "../common/CAMARA_common.yaml#/components/examples/GENERIC_404_NOT_FOUND"
+            EDGE_APPLICATION_MANAGEMENT_404_KUBERNETES_CLUSTER_NOT_IN_DEPLOYMENT:
+              $ref: "#/components/examples/EDGE_APPLICATION_MANAGEMENT_404_KUBERNETES_CLUSTER_NOT_IN_DEPLOYMENT"
 
   callbacks:
     onAppInstanceStatusChange:
@@ -1814,17 +2060,21 @@ components:
         of an application. Edge Cloud Platform generates this identifier when
         the deployment request in the Edge Cloud Zone is successful.
 
-    AppDeploymentZoneRequest:
+    AppDeploymentRequest:
       type: object
       additionalProperties: false
       description: |
-        Application deployment creation request specifying Edge Cloud Zones
-        directly. Used for applications whose `requiredResources.infrastructureKind`
-        is not `kubernetes`.
+        Application deployment creation request. Exactly one of
+        `edgeCloudZones` or `kubernetesClusterRefs` MUST be specified, never
+        both and never neither:
+        * `kubernetesClusterRefs` for applications whose
+        `requiredResources.infrastructureKind` is `kubernetes`; the Edge
+        Cloud Zones are implied by the given clusters and MUST NOT be
+        specified separately.
+        * `edgeCloudZones` for any other `infrastructureKind`.
       required:
         - appDeploymentName
         - appId
-        - edgeCloudZones
       properties:
         appDeploymentName:
           $ref: "#/components/schemas/AppDeploymentName"
@@ -1833,55 +2083,20 @@ components:
         edgeCloudZones:
           description: |
             List of Edge Cloud Zones where the application deployment
-            will be instantiated.
+            will be instantiated. Mandatory for applications whose
+            `requiredResources.infrastructureKind` is not `kubernetes`, and
+            MUST NOT be specified together with `kubernetesClusterRefs`.
           type: array
           minItems: 1
           maxItems: 100
           items:
             $ref: "#/components/schemas/EdgeCloudZoneId"
-        sink:
-          description: |
-            The HTTPS URL where event notifications for this deployment will
-            be delivered. Omit this field (and `sinkCredential`) to create
-            the deployment without event notifications.
-
-            If provided, the Edge Cloud Platform SHOULD support event
-            delivery. If notification delivery is not supported, the
-            request MUST be rejected with `422 EVENT_NOTIFICATIONS_NOT_SUPPORTED`
-            and the deployment MUST NOT be created.
-          allOf:
-            - $ref: "../common/CAMARA_event_common.yaml#/components/schemas/Sink"
-        sinkCredential:
-          description: |
-            For `ACCESSTOKEN`, `accessTokenExpiresUtc` is an absolute (UTC) timestamp at which the token shall be considered expired.
-            Token expiration SHOULD occur after the expiration of the application deployment, allowing the client to be notified
-            of any changes during its existence. If the token expires while the application deployment is still active,
-            the client will stop receiving notifications.
-          allOf:
-            - $ref: "../common/CAMARA_event_common.yaml#/components/schemas/SinkCredential"
-
-    AppDeploymentClusterRequest:
-      type: object
-      additionalProperties: false
-      description: |
-        Application deployment creation request specifying Kubernetes
-        clusters. Mandatory for applications whose
-        `requiredResources.infrastructureKind` is `kubernetes`; the Edge Cloud Zones
-        are implied by the given clusters and MUST NOT be specified
-        separately.
-      required:
-        - appDeploymentName
-        - appId
-        - kubernetesClusterRefs
-      properties:
-        appDeploymentName:
-          $ref: "#/components/schemas/AppDeploymentName"
-        appId:
-          $ref: "#/components/schemas/AppId"
         kubernetesClusterRefs:
           description: |
             List of Kubernetes clusters where the application deployment
-            will be instantiated.
+            will be instantiated. Mandatory for applications whose
+            `requiredResources.infrastructureKind` is `kubernetes`, and MUST
+            NOT be specified together with `edgeCloudZones`.
           type: array
           minItems: 1
           maxItems: 100
@@ -1917,6 +2132,7 @@ components:
         - appId
         - edgeCloudZones
         - appInstances
+        - status
       properties:
         appDeploymentName:
           $ref: "#/components/schemas/AppDeploymentName"
@@ -1943,8 +2159,8 @@ components:
         status:
           description: |
             Aggregate status of the application deployment, derived from the
-            status of its member application instances (default is
-            'unknown'). The first matching rule applies:
+            status of its member application instances. The first matching
+            rule applies:
             - `terminating`: The deployment is being deleted (`deleteAppDeployment`).
             - `ready`: All instances are `ready`, and there is at least one.
             - `degraded`: Some instances are `ready`, but not all (for example
@@ -1965,7 +2181,6 @@ components:
             - failed
             - terminating
             - unknown
-          default: unknown
         edgeCloudZones:
           description: |
             List of Edge Cloud Zones where the application is deployed.
@@ -1998,6 +2213,7 @@ components:
         - appInstanceId
         - appProvider
         - edgeCloudZoneId
+        - status
       properties:
         name:
           $ref: "#/components/schemas/AppInstanceName"
@@ -2024,7 +2240,7 @@ components:
             - $ref: "../common/CAMARA_event_common.yaml#/components/schemas/SinkCredential"
         status:
           description: |
-            Status of the application instance (default is 'unknown'):
+            Status of the application instance:
             - `ready`: The instance is running and available.
             - `instantiating`: The instance is being created.
             - `failed`: Instantiation failed, or the instance stopped running unexpectedly.
@@ -2037,7 +2253,6 @@ components:
             - failed
             - terminating
             - unknown
-          default: unknown
         componentEndpointInfo:
           description: |
             Information about the IP and Port exposed by the
@@ -2067,65 +2282,42 @@ components:
         edgeCloudZoneId:
           $ref: "#/components/schemas/EdgeCloudZoneId"
 
-    AppInstanceZoneRequest:
+    AppInstanceRequest:
       type: object
       additionalProperties: false
       description: |
-        Application instance creation request specifying the Edge Cloud
-        Zone directly. Used for applications whose
-        `requiredResources.infrastructureKind` is not `kubernetes`.
+        Application instance creation request. Exactly one of
+        `edgeCloudZoneId` or `kubernetesClusterRef` MUST be specified, never
+        both and never neither:
+        * `kubernetesClusterRef` for applications whose
+        `requiredResources.infrastructureKind` is `kubernetes`; the Edge
+        Cloud Zone is implied by the given cluster and MUST NOT be specified
+        separately.
+        * `edgeCloudZoneId` for any other `infrastructureKind`.
       required:
         - name
         - appId
-        - edgeCloudZoneId
       properties:
         name:
           $ref: "#/components/schemas/AppInstanceName"
         appId:
           $ref: "#/components/schemas/AppId"
         edgeCloudZoneId:
-          $ref: "#/components/schemas/EdgeCloudZoneId"
-        sink:
           description: |
-            The HTTPS URL where event notifications for this instance will
-            be delivered. Omit this field (and `sinkCredential`) to create
-            the instance without event notifications.
-
-            If provided, the Edge Cloud Platform SHOULD support event
-            delivery. If notification delivery is not supported, the
-            request MUST be rejected with `422 EVENT_NOTIFICATIONS_NOT_SUPPORTED`
-            and the instance MUST NOT be created.
+            Edge Cloud Zone where the application instance will be
+            instantiated. Mandatory for applications whose
+            `requiredResources.infrastructureKind` is not `kubernetes`, and
+            MUST NOT be specified together with `kubernetesClusterRef`.
           allOf:
-            - $ref: "../common/CAMARA_event_common.yaml#/components/schemas/Sink"
-        sinkCredential:
-          description: |
-            For `ACCESSTOKEN`, `accessTokenExpiresUtc` is an absolute (UTC) timestamp at which the token shall be considered expired.
-            Token expiration SHOULD occur after the expiration of the application instance, allowing the client to be notified
-            of any changes during its existence. If the token expires while the application instance is still active,
-            the client will stop receiving notifications.
-          allOf:
-            - $ref: "../common/CAMARA_event_common.yaml#/components/schemas/SinkCredential"
-
-    AppInstanceClusterRequest:
-      type: object
-      additionalProperties: false
-      description: |
-        Application instance creation request specifying a Kubernetes
-        cluster. Mandatory for applications whose
-        `requiredResources.infrastructureKind` is `kubernetes`; the Edge Cloud Zone
-        is implied by the given cluster and MUST NOT be specified
-        separately.
-      required:
-        - name
-        - appId
-        - kubernetesClusterRef
-      properties:
-        name:
-          $ref: "#/components/schemas/AppInstanceName"
-        appId:
-          $ref: "#/components/schemas/AppId"
+            - $ref: "#/components/schemas/EdgeCloudZoneId"
         kubernetesClusterRef:
-          $ref: "#/components/schemas/KubernetesClusterRef"
+          description: |
+            Kubernetes cluster where the application instance will be
+            instantiated. Mandatory for applications whose
+            `requiredResources.infrastructureKind` is `kubernetes`, and MUST
+            NOT be specified together with `edgeCloudZoneId`.
+          allOf:
+            - $ref: "#/components/schemas/KubernetesClusterRef"
         sink:
           description: |
             The HTTPS URL where event notifications for this instance will
@@ -3132,6 +3324,8 @@ components:
     SubmittedApp:
       description: Information about the submitted app
       type: object
+      required:
+        - appId
       properties:
         appId:
           $ref: "#/components/schemas/AppId"

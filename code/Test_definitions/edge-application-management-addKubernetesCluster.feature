@@ -45,15 +45,15 @@ Feature: CAMARA Edge Application Management API, vwip - Operation addKubernetesC
     And the response property "$.status" is 409
     And the response property "$.code" is "ALREADY_EXISTS"
     And the response property "$.message" contains a user friendly text
-  @eam_addKubernetesCluster_409.2_incompatible_state
-  Scenario: Add a Kubernetes cluster to a non-Kubernetes cluster-based deployment
-    Given there is a deployment created by operation createAppDeployment with edgeCloudZones
+  @eam_addKubernetesCluster_409.2_edge_cloud_zone_not_available
+  Scenario: Add a Kubernetes cluster hosted in an inactive Edge Cloud Zone to a deployment
+    Given there is a deployment created by operation createAppDeployment with kubernetesClusterRefs
     And the request path parameter {appDeploymentId} is set to a valid application deployment ID
-    And the request body property "$.kubernetesClusterRef" is set to a valid kubernetes cluster
+    And the request body property "$.kubernetesClusterRef" is set to a kubernetes cluster hosted in an Edge Cloud Zone with status "inactive"
     When the request "addKubernetesCluster" is sent
     Then the response status code is 409
-    And the response header "Content-Type" is "application/json"
     And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
     And the response property "$.status" is 409
     And the response property "$.code" is "INCOMPATIBLE_STATE"
     And the response property "$.message" contains a user friendly text
@@ -88,6 +88,31 @@ Feature: CAMARA Edge Application Management API, vwip - Operation addKubernetesC
     And the response header "Content-Type" is "application/json"
     And the response property "$.status" is 404
     And the response property "$.code" is "NOT_FOUND"
+    And the response property "$.message" contains a user friendly text
+  # Error 422
+  @eam_addKubernetesCluster_422.1_placement_kind_mismatch
+  Scenario: Add a Kubernetes cluster to a non-Kubernetes cluster-based deployment
+    Given there is a deployment created by operation createAppDeployment with edgeCloudZones
+    And the request path parameter {appDeploymentId} is set to a valid application deployment ID
+    And the request body property "$.kubernetesClusterRef" is set to a valid kubernetes cluster
+    When the request "addKubernetesCluster" is sent
+    Then the response status code is 422
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 422
+    And the response property "$.code" is "EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH"
+    And the response property "$.message" contains a user friendly text
+  @eam_addKubernetesCluster_422.2_kubernetes_cluster_not_found
+  Scenario: Add a non-existing Kubernetes cluster to a deployment
+    Given there is a deployment created by operation createAppDeployment with kubernetesClusterRefs
+    And the request path parameter {appDeploymentId} is set to a valid application deployment ID
+    And the request body property "$.kubernetesClusterRef" is set to the ID of a non-existing Kubernetes cluster
+    When the request "addKubernetesCluster" is sent
+    Then the response status code is 422
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 422
+    And the response property "$.code" is "EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND"
     And the response property "$.message" contains a user friendly text
   # Error 401
   @eam_addKubernetesCluster_401.1_missing_access_token
