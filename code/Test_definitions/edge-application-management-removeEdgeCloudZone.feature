@@ -8,6 +8,8 @@ Feature: CAMARA Edge Application Management API, vwip - Operation removeEdgeClou
   # * An appId of a submitted application and the values used in the submitApp operation.
   # * A deployment instantiated by createAppDeployment operation, with at least one
   #   edgeCloudZoneId that can be removed.
+  # * A deployment instantiated by createAppDeployment operation with kubernetesClusterRefs.
+  # * A deployment instantiated by createAppDeployment operation with a single edgeCloudZoneId.
   #
   # References to OAS spec schemas refer to schemas specified in edge-application-management.yaml
   Background: Common removeEdgeCloudZone setup
@@ -76,17 +78,30 @@ Feature: CAMARA Edge Application Management API, vwip - Operation removeEdgeClou
     And the response property "$.code" is "NOT_FOUND"
     And the response property "$.message" contains a user friendly text
   # Error 409
-  @eam_removeEdgeCloudZone_409.1_incompatible_state
+  @eam_removeEdgeCloudZone_409.1_last_edge_cloud_zone
+  Scenario: Remove the only Edge Cloud Zone of a deployment
+    Given there is a deployment created by operation createAppDeployment with a single edgeCloudZones entry
+    And the request path parameter {appDeploymentId} is set to a valid application deployment ID
+    And the request body property "$.edgeCloudZoneId" is set to the only edge zone id part of the deployment
+    When the request "removeEdgeCloudZone" is sent
+    Then the response status code is 409
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 409
+    And the response property "$.code" is "INCOMPATIBLE_STATE"
+    And the response property "$.message" contains a user friendly text
+  # Error 422
+  @eam_removeEdgeCloudZone_422.1_placement_kind_mismatch
   Scenario: Remove an Edge Cloud Zone from a Kubernetes cluster-based deployment
     Given there is a deployment created by operation createAppDeployment with kubernetesClusterRefs
     And the request path parameter {appDeploymentId} is set to a valid application deployment ID
     And the request body property "$.edgeCloudZoneId" is set to a valid edge zone id
     When the request "removeEdgeCloudZone" is sent
-    Then the response status code is 409
-    And the response header "Content-Type" is "application/json"
+    Then the response status code is 422
     And the response header "x-correlator" has same value as the request header "x-correlator"
-    And the response property "$.status" is 409
-    And the response property "$.code" is "INCOMPATIBLE_STATE"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 422
+    And the response property "$.code" is "EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH"
     And the response property "$.message" contains a user friendly text
   # Error 401
   @eam_removeEdgeCloudZone_401.1_missing_access_token

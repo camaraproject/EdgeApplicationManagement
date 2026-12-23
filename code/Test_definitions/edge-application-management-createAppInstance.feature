@@ -7,6 +7,9 @@ Feature: CAMARA Edge Application Management API, vwip - Operation createAppInsta
   # Testing assets:
   # * An AppId of an application already submitted by the operation submitApp
   # * An edgeCloudZoneId available to deploy the application
+  # * An AppId of an application requiring Kubernetes resources, already submitted by the operation submitApp
+  # * A kubernetesClusterRef available to deploy the application requiring Kubernetes resources
+  # * The identifier of an Edge Cloud Zone with status "inactive"
   #
   # References to OAS spec schemas refer to schemas specified in edge-application-management.yaml
   Background: Common createAppInstance setup
@@ -57,6 +60,19 @@ Feature: CAMARA Edge Application Management API, vwip - Operation createAppInsta
     And the response header "x-correlator" has same value as the request header "x-correlator"
     And the response property "$.status" is 409
     And the response property "$.code" is "ALREADY_EXISTS"
+    And the response property "$.message" contains a user friendly text
+  @eam_createAppInstance_409.2_edge_cloud_zone_not_available
+  Scenario: Error response when edgeCloudZoneId identifies an inactive Edge Cloud Zone
+    Given an application not requiring Kubernetes resources has already been submitted by operation submitApp
+    And the request body property "$.appId" is set to a valid application ID
+    And the request body property "$.kubernetesClusterRef" is not included
+    And the request body property "$.edgeCloudZoneId" is set to the ID of an Edge Cloud Zone with status "inactive"
+    When the request "createAppInstance" is sent
+    Then the response status code is 409
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 409
+    And the response property "$.code" is "INCOMPATIBLE_STATE"
     And the response property "$.message" contains a user friendly text
   # Error 400
   @eam_createAppInstance_400.1_schema_not_compliant
@@ -117,11 +133,10 @@ Feature: CAMARA Edge Application Management API, vwip - Operation createAppInsta
     And the response property "$.status" is 400
     And the response property "$.code" is "INVALID_ARGUMENT"
     And the response property "$.message" contains a user friendly text
-  @eam_createAppInstance_400.6_kubernetes_cluster_for_non_kubernetes_app
-  Scenario: Error response when kubernetesClusterRef is specified for a non-Kubernetes application
-    Given an application not requiring Kubernetes resources has already been submitted by operation submitApp
-    And the request body property "$.appId" is set to a valid application ID
-    And the request body property "$.kubernetesClusterRef" is set to a valid kubernetes cluster
+  @eam_createAppInstance_400.6_neither_zone_nor_cluster_specified
+  Scenario: Error response when neither edgeCloudZoneId nor kubernetesClusterRef is specified
+    Given the request body property "$.edgeCloudZoneId" is not included
+    And the request body property "$.kubernetesClusterRef" is not included
     When the request "createAppInstance" is sent
     Then the response status code is 400
     And the response header "x-correlator" has same value as the request header "x-correlator"
@@ -129,17 +144,70 @@ Feature: CAMARA Edge Application Management API, vwip - Operation createAppInsta
     And the response property "$.status" is 400
     And the response property "$.code" is "INVALID_ARGUMENT"
     And the response property "$.message" contains a user friendly text
-  @eam_createAppInstance_400.7_edge_cloud_zone_for_kubernetes_app
+  # Error 422
+  @eam_createAppInstance_422.1_kubernetes_cluster_for_non_kubernetes_app
+  Scenario: Error response when kubernetesClusterRef is specified for a non-Kubernetes application
+    Given an application not requiring Kubernetes resources has already been submitted by operation submitApp
+    And the request body property "$.appId" is set to a valid application ID
+    And the request body property "$.edgeCloudZoneId" is not included
+    And the request body property "$.kubernetesClusterRef" is set to a valid kubernetes cluster
+    When the request "createAppInstance" is sent
+    Then the response status code is 422
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 422
+    And the response property "$.code" is "EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH"
+    And the response property "$.message" contains a user friendly text
+  @eam_createAppInstance_422.2_edge_cloud_zone_for_kubernetes_app
   Scenario: Error response when edgeCloudZoneId is specified for a Kubernetes application
     Given an application requiring Kubernetes resources has already been submitted by operation submitApp
     And the request body property "$.appId" is set to a valid application ID
+    And the request body property "$.kubernetesClusterRef" is not included
     And the request body property "$.edgeCloudZoneId" is set to a valid edge zone id
     When the request "createAppInstance" is sent
-    Then the response status code is 400
+    Then the response status code is 422
     And the response header "x-correlator" has same value as the request header "x-correlator"
     And the response header "Content-Type" is "application/json"
-    And the response property "$.status" is 400
-    And the response property "$.code" is "INVALID_ARGUMENT"
+    And the response property "$.status" is 422
+    And the response property "$.code" is "EDGE_APPLICATION_MANAGEMENT.PLACEMENT_KIND_MISMATCH"
+    And the response property "$.message" contains a user friendly text
+  @eam_createAppInstance_422.3_app_not_found
+  Scenario: Error response when appId does not identify an existing application
+    Given the request body property "$.appId" is set to the ID of a non-existing application
+    And the request body property "$.kubernetesClusterRef" is not included
+    And the request body property "$.edgeCloudZoneId" is set to a valid edge zone id
+    When the request "createAppInstance" is sent
+    Then the response status code is 422
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 422
+    And the response property "$.code" is "EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND"
+    And the response property "$.message" contains a user friendly text
+  @eam_createAppInstance_422.4_edge_cloud_zone_not_found
+  Scenario: Error response when edgeCloudZoneId does not identify an existing Edge Cloud Zone
+    Given an application not requiring Kubernetes resources has already been submitted by operation submitApp
+    And the request body property "$.appId" is set to a valid application ID
+    And the request body property "$.kubernetesClusterRef" is not included
+    And the request body property "$.edgeCloudZoneId" is set to the ID of a non-existing Edge Cloud Zone
+    When the request "createAppInstance" is sent
+    Then the response status code is 422
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 422
+    And the response property "$.code" is "EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND"
+    And the response property "$.message" contains a user friendly text
+  @eam_createAppInstance_422.5_kubernetes_cluster_not_found
+  Scenario: Error response when kubernetesClusterRef does not identify an existing Kubernetes cluster
+    Given an application requiring Kubernetes resources has already been submitted by operation submitApp
+    And the request body property "$.appId" is set to a valid application ID
+    And the request body property "$.edgeCloudZoneId" is not included
+    And the request body property "$.kubernetesClusterRef" is set to the ID of a non-existing Kubernetes cluster
+    When the request "createAppInstance" is sent
+    Then the response status code is 422
+    And the response header "x-correlator" has same value as the request header "x-correlator"
+    And the response header "Content-Type" is "application/json"
+    And the response property "$.status" is 422
+    And the response property "$.code" is "EDGE_APPLICATION_MANAGEMENT.REFERENCED_RESOURCE_NOT_FOUND"
     And the response property "$.message" contains a user friendly text
   # Error 401
   @eam_createAppInstance_401.1_missing_access_token
